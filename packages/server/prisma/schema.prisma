@@ -1,0 +1,257 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  role         String   @default("CASHIER")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  employee           Employee?
+  cashierShifts      CashierShift[]
+  attendances        Attendance[]
+  taskAssignments    TaskAssignment[]
+  notifications      Notification[]
+  shiftAssignments   ShiftAssignment[]
+  createdTasks       Task[]             @relation("TaskCreator")
+  supervisedDrops    CashDrop[]         @relation("SupervisorDrops")
+  issuedSalaryAdvances SalaryAdvance[]  @relation("IssuedBy")
+}
+
+model Employee {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nationalId String   @unique
+  jobTitle   String
+  basicSalary Float
+  hireDate   DateTime
+  phone      String?
+  address    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  payrolls       Payroll[]
+  salaryAdvances SalaryAdvance[]
+}
+
+model Shift {
+  id        Int      @id @default(autoincrement())
+  name      String
+  nameAr    String
+  startTime String
+  endTime   String
+  lateGrace Int      @default(15)
+  createdAt DateTime @default(now())
+
+  assignments ShiftAssignment[]
+}
+
+model ShiftAssignment {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shiftId   Int
+  shift     Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  startDate DateTime
+  endDate   DateTime?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, shiftId, startDate])
+}
+
+model Attendance {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          String
+  timestamp     DateTime @default(now())
+  ipAddress     String?
+  latitude      Float?
+  longitude     Float?
+  isOfflineSync Boolean  @default(false)
+  createdAt     DateTime @default(now())
+}
+
+model Payroll {
+  id              Int      @id @default(autoincrement())
+  employeeId      Int
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  month           Int
+  year            Int
+  baseSalary      Float
+  totalDeductions Float    @default(0)
+  totalBonuses    Float    @default(0)
+  overtimeAmount  Float    @default(0)
+  netSalary       Float
+  status          String   @default("PENDING")
+  paidAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  deductions     PayrollDeduction[]
+  salaryAdvances SalaryAdvance[]
+}
+
+model PayrollDeduction {
+  id        Int      @id @default(autoincrement())
+  payrollId Int
+  payroll   Payroll  @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+  type      String
+  amount    Float
+  reason    String
+  createdAt DateTime @default(now())
+}
+
+model CashierShift {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startingFloat Float
+  status        String   @default("OPEN")
+  openedAt      DateTime @default(now())
+  closedAt      DateTime?
+
+  declaredCash   Float?
+  declaredCard   Float?
+  expectedCash   Float?
+  expectedCard   Float?
+  cashDiff       Float?
+  cardDiff       Float?
+  supervisorNote String?
+
+  transactions   CashTransaction[]
+  cashDrops      CashDrop[]
+  reconciliation Reconciliation?
+}
+
+model CashTransaction {
+  id             Int      @id @default(autoincrement())
+  cashierShiftId Int
+  cashierShift   CashierShift @relation(fields: [cashierShiftId], references: [id], onDelete: Cascade)
+  type           String
+  amount         Float
+  paymentMethod  String
+  referenceId    String?
+  createdAt      DateTime @default(now())
+}
+
+model CashDrop {
+  id             Int      @id @default(autoincrement())
+  cashierShiftId Int
+  cashierShift   CashierShift @relation(fields: [cashierShiftId], references: [id], onDelete: Cascade)
+  amount         Float
+  supervisorId   Int
+  supervisor     User     @relation("SupervisorDrops", fields: [supervisorId], references: [id])
+  reason         String
+  createdAt      DateTime @default(now())
+}
+
+model Reconciliation {
+  id             Int      @id @default(autoincrement())
+  cashierShiftId Int      @unique
+  cashierShift   CashierShift @relation(fields: [cashierShiftId], references: [id], onDelete: Cascade)
+  cashSystem     Float
+  cashPhysical   Float
+  cardSystem     Float
+  cardPhysical   Float
+  deficit        Float    @default(0)
+  surplus        Float    @default(0)
+  isBalanced     Boolean  @default(true)
+  reconciledAt   DateTime @default(now())
+  reconciledBy   Int
+}
+
+model Task {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?
+  status      String   @default("PENDING")
+  priority    String   @default("MEDIUM")
+  dueDate     DateTime?
+  createdById Int
+  createdBy   User     @relation("TaskCreator", fields: [createdById], references: [id])
+  isRecurring Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  assignments   TaskAssignment[]
+  recurrence    TaskRecurrence?
+  notifications Notification[]
+}
+
+model TaskAssignment {
+  id          Int      @id @default(autoincrement())
+  taskId      Int
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completedAt DateTime?
+
+  @@unique([taskId, userId])
+}
+
+model TaskRecurrence {
+  id            Int      @id @default(autoincrement())
+  taskId        Int      @unique
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  frequency     String
+  interval      Int      @default(1)
+  daysOfWeek    String?
+  nextOccurrence DateTime?
+  endsAt        DateTime?
+}
+
+model SalaryAdvance {
+  id         Int      @id @default(autoincrement())
+  employeeId Int
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  amount     Float
+  date       DateTime @default(now())
+  issuedById Int
+  issuedBy   User     @relation("IssuedBy", fields: [issuedById], references: [id])
+  reason     String?
+  status     String   @default("PENDING")
+  payrollId  Int?
+  payroll    Payroll? @relation(fields: [payrollId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId    Int?
+  task      Task?    @relation(fields: [taskId], references: [id])
+  type      String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Product {
+  id         Int      @id @default(autoincrement())
+  barcode    String   @unique
+  name       String
+  nameAr     String
+  price      Float
+  costPrice  Float
+  stock      Int      @default(0)
+  categoryId Int?
+  unit       String   @default("قطعة")
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
